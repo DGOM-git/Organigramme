@@ -1,0 +1,1248 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Organigramme — Widget Grist</title>
+<style>
+  :root{
+    --bg:#f4f6f8;
+    --surface:#ffffff;
+    --border:#dfe4ea;
+    --line:#aab2c0;
+    --text:#1f2933;
+    --text-muted:#697586;
+    --primary:#2f5bea;
+    --primary-dark:#1e40c4;
+    --danger:#d64545;
+    --radius:8px;
+    --shadow: 0 1px 2px rgba(20,30,50,.06), 0 1px 1px rgba(20,30,50,.04);
+    font-size:14px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+  #app{display:flex;flex-direction:column;height:100vh;}
+
+  header{display:flex;align-items:center;gap:14px;padding:10px 16px;background:var(--surface);
+    border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap;}
+  header h1{font-size:15px;font-weight:700;margin:0;color:var(--text);white-space:nowrap;}
+  .stats{display:flex;gap:14px;font-size:12px;color:var(--text-muted);flex-wrap:wrap;}
+  .stats b{color:var(--text);}
+  .spacer{flex:1;}
+  .search-box{position:relative;}
+  .search-box input{padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-size:12.5px;
+    width:200px;font-family:inherit;}
+  .toggle-inactive{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);
+    white-space:nowrap;}
+  .icon-btn{border:1px solid var(--border);background:var(--surface);border-radius:6px;padding:6px 10px;
+    font-size:12.5px;cursor:pointer;color:var(--text-muted);white-space:nowrap;}
+  .icon-btn:hover{border-color:var(--primary);color:var(--primary);}
+
+  #status-bar{padding:6px 16px;font-size:12.5px;color:var(--text-muted);background:#fbfcfd;
+    border-bottom:1px solid var(--border);display:none;}
+  #status-bar.error{color:var(--danger);background:#fdeeee;display:block;}
+  #status-bar.warn{color:#8a6414;background:#fff6e0;display:block;}
+  #status-bar.info{display:block;}
+
+  main{flex:1;overflow:hidden;position:relative;cursor:-webkit-grab;cursor:grab;}
+  main.grabbing{cursor:-webkit-grabbing;cursor:grabbing;}
+  main.grabbing, main.grabbing *{user-select:none;}
+
+  #zoom-outer{position:absolute;top:0;left:0;right:0;bottom:0;}
+  #zoom-inner{transform-origin:0 0;display:inline-block;padding:30px;}
+
+  .zoom-controls{display:flex;align-items:center;gap:4px;}
+  .zoom-controls .icon-btn{padding:6px 10px;min-width:30px;text-align:center;}
+  .zoom-label{font-size:11.5px;color:var(--text-muted);width:42px;text-align:center;}
+
+  .view-mode{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);white-space:nowrap;}
+  .view-mode select{padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12.5px;
+    font-family:inherit;background:var(--surface);color:var(--text);}
+
+  .views-box{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);white-space:nowrap;}
+  .views-box select{padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12.5px;
+    font-family:inherit;background:var(--surface);color:var(--text);max-width:160px;}
+
+  .unassigned-box{background:var(--surface);border:1px dashed var(--border);border-radius:var(--radius);
+    padding:10px 14px;max-width:220px;box-shadow:var(--shadow);margin:0 0 20px;}
+  .unassigned-box h3{margin:0 0 6px;font-size:11.5px;text-transform:uppercase;letter-spacing:.03em;
+    color:var(--text-muted);}
+
+  /* ---------- Canevas libre ---------- */
+  #org-canvas{position:relative;}
+  #org-links{position:absolute;top:0;left:0;pointer-events:none;overflow:visible;}
+  #org-links path{fill:none;stroke:var(--line);stroke-width:2;}
+
+  .org-node{position:absolute;background:var(--surface);border:1px solid var(--border);
+    border-radius:var(--radius);padding:9px 12px;min-width:150px;max-width:210px;
+    box-shadow:var(--shadow);cursor:grab;}
+  .org-node.dragging{opacity:.55;box-shadow:0 6px 16px rgba(20,30,50,.25);z-index:20;cursor:grabbing;}
+  .org-node.reparent-target{outline:2px dashed var(--primary);outline-offset:2px;background:#eef2ff;}
+  .org-node.match{border-color:var(--primary);box-shadow:0 0 0 2px rgba(47,91,234,.25);}
+  .org-node.selected{outline:2px solid var(--primary);outline-offset:2px;box-shadow:0 0 0 4px rgba(47,91,234,.18);}
+
+  #select-rect{position:absolute;border:1px dashed var(--primary);background:rgba(47,91,234,.08);
+    pointer-events:none;z-index:60;}
+  .org-node.dimmed{opacity:.2;}
+  .org-node.compact{padding:8px 14px;min-width:0;}
+  .org-node.compact .org-node-title-row{margin:-8px -14px;padding:8px 14px;border-radius:7px;}
+  .org-node-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px;
+    margin:-9px -12px 6px -12px;padding:7px 12px;border-radius:7px 7px 0 0;}
+  .org-node-title{font-weight:700;font-size:12.8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .org-node-count{font-size:10px;font-weight:600;opacity:.85;flex-shrink:0;white-space:nowrap;}
+  .org-node-users{display:flex;flex-direction:column;gap:3px;}
+  .org-user{display:flex;align-items:center;gap:5px;font-size:11px;}
+  .org-user.org-user-role{font-size:11.3px;background:#eef1f5;border-radius:4px;
+    padding:2px 6px;margin:0 -6px;}
+  .org-user.org-user-role b{font-weight:700;color:var(--text);}
+  .org-user-indent{margin-left:20px;margin-right:10px;}
+  .org-user.org-user-role.org-user-indent{margin-left:10px;}
+  .org-user.inactive{color:var(--text-muted);text-decoration:line-through;}
+  .org-user-more{font-size:10.5px;color:var(--text-muted);font-style:italic;}
+  .avatar{width:17px;height:17px;border-radius:50%;background:var(--primary);color:#fff;
+    font-size:8.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+  .org-toggle{position:absolute;top:-6px;right:-6px;width:11px;height:11px;border-radius:50%;
+    background:var(--primary);color:#fff;border:1.2px solid var(--surface);font-size:8px;font-weight:700;
+    line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;}
+  .org-toggle:hover{background:var(--primary-dark);}
+
+  .hint-banner{font-size:11.5px;color:var(--text-muted);margin-bottom:14px;}
+
+  .empty-hint{color:var(--text-muted);font-size:13px;padding:40px;text-align:center;}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Organigramme</h1>
+    <div class="stats" id="stats"></div>
+    <div class="spacer"></div>
+    <label class="toggle-inactive">
+      <input type="checkbox" id="chk-inactive"> Afficher les utilisateurs inactifs
+    </label>
+    <div class="search-box">
+      <input type="text" id="search" placeholder="Rechercher une entité ou une personne…">
+    </div>
+    <div class="view-mode">
+      <label for="view-mode-select">Vue :</label>
+      <select id="view-mode-select">
+        <option value="agrege">Agrégée — noms des entités</option>
+        <option value="management">Management — chef + adjoint</option>
+        <option value="detaillee">Détaillée — tous les membres</option>
+      </select>
+    </div>
+    <div class="views-box">
+      <label for="views-select">Vues :</label>
+      <select id="views-select"><option value="">— Vues enregistrées —</option></select>
+      <button class="icon-btn" id="btn-save-view" title="Enregistrer la vue actuelle (zoom, position, filtres…)">💾</button>
+      <button class="icon-btn" id="btn-delete-view" title="Supprimer la vue sélectionnée">🗑</button>
+    </div>
+    <button class="icon-btn" id="btn-expand-all">⊞ Tout déplier</button>
+    <button class="icon-btn" id="btn-collapse-all">⊟ Tout replier</button>
+    <button class="icon-btn" id="btn-reorganize" title="Recalcule toutes les positions selon Parent et Liaison">🧭 Réorganiser</button>
+    <div class="zoom-controls">
+      <button class="icon-btn" id="btn-zoom-out" title="Dézoomer">−</button>
+      <span class="zoom-label" id="zoom-label">100%</span>
+      <button class="icon-btn" id="btn-zoom-in" title="Zoomer">+</button>
+      <button class="icon-btn" id="btn-zoom-reset" title="Réinitialiser le zoom">⟳</button>
+    </div>
+    <button class="icon-btn" id="btn-export-svg" title="Exporter l'organigramme visible en SVG">⬇ SVG</button>
+    <button class="icon-btn" id="btn-refresh">↻ Actualiser</button>
+  </header>
+
+  <div id="status-bar"></div>
+
+  <main id="main-scroll">
+    <div id="zoom-outer">
+      <div id="zoom-inner">
+        <div id="unassigned-wrap"></div>
+        <div class="hint-banner">Glissez une case pour la repositionner (déposez-la sur une autre pour en faire son enfant). Ctrl/Cmd+clic ou Maj+glisser dans le vide pour sélectionner plusieurs entités et les déplacer ensemble.</div>
+        <div id="org-canvas">
+          <svg id="org-links"></svg>
+        </div>
+      </div>
+    </div>
+    <div id="select-rect" class="hidden"></div>
+  </main>
+</div>
+
+<script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
+<script>
+(function(){
+"use strict";
+
+/* =========================================================================
+   ÉTAT
+   ========================================================================= */
+const state = { entites:[], utilisateurs:[], vues:[] };
+let showInactive = false;
+let searchTerm = "";
+let viewMode = "detaillee"; // "agrege" | "management" | "detaillee"
+const collapsed = new Set(); // ids d'entités repliées
+let zoomLevel = 1;
+const ZOOM_MIN = 0.4, ZOOM_MAX = 2, ZOOM_STEP = 0.15;
+let panX = 0, panY = 0;
+let naturalW = 0, naturalH = 0;
+let panDragState = null;
+let nodeDragState = null;
+let marqueeState = null;
+const selectedIds = new Set();
+
+const NODE_SPACING_X = 220, NODE_SPACING_Y = 160;
+const SIDE_OFFSET_X = 250, SIDE_SPACING_Y = 130;
+
+/* =========================================================================
+   OUTILS
+   ========================================================================= */
+function tableToRows(data){
+  const keys = Object.keys(data).filter(k=>k!=="id");
+  const rows = [];
+  for(let i=0;i<data.id.length;i++){
+    const row = {id:data.id[i]};
+    keys.forEach(k=>row[k]=data[k][i]);
+    rows.push(row);
+  }
+  return rows;
+}
+function userLabel(u){
+  return ((u.Nom||"")).trim() || "(sans nom)";
+}
+function initials(u){
+  const l = userLabel(u).trim();
+  const parts = l.split(/\s+/);
+  return ((parts[0]||"")[0]||"").toUpperCase() + ((parts[1]||"")[0]||"").toUpperCase();
+}
+// "chef" en substring couvre déjà chef / cheffe / chef(fe) (préfixe commun) ;
+// "adjoint" couvre adjoint / adjointe / adjoint(e) ; "adj." est ajouté pour
+// l'abréviation, qui ne partage pas ce préfixe.
+const CHEF_KEYWORDS = ["chef"];
+const ADJOINT_KEYWORDS = ["adjoint", "adj."];
+function roleMatchesAny(role, keywords){
+  const r = (role||"").trim().toLowerCase();
+  return keywords.some(k=>r.includes(k));
+}
+function escapeHtml(s){
+  return String(s===undefined||s===null?"":s).replace(/[&<>"']/g, c=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"
+  }[c]));
+}
+function setStatus(msg, type){
+  const el = document.getElementById("status-bar");
+  el.textContent = msg;
+  el.className = type||"";
+  if(type==="info"){
+    setTimeout(()=>{ if(el.textContent===msg){ el.textContent=""; el.className=""; } }, 3500);
+  }
+}
+
+/* =========================================================================
+   VÉRIFICATION DE STRUCTURE + COLONNES DE POSITION (PosX / PosY)
+   ========================================================================= */
+async function checkSchema(){
+  const [tablesMeta, colsMeta] = await Promise.all([
+    grist.docApi.fetchTable("_grist_Tables"),
+    grist.docApi.fetchTable("_grist_Tables_column")
+  ]);
+  const tableRowIdByName = {};
+  tablesMeta.tableId.forEach((name,i)=>{ tableRowIdByName[name]=tablesMeta.id[i]; });
+
+  const required = {
+    Entites: ["Nom","Parent"],
+    Utilisateurs: ["Nom","Prenom","Courriel","Role","Actif","Entite"]
+  };
+  const problems = [];
+  for(const tableName of Object.keys(required)){
+    if(!(tableName in tableRowIdByName)){
+      problems.push(`Table « ${tableName} » introuvable.`);
+      continue;
+    }
+    const rowId = tableRowIdByName[tableName];
+    const existingCols = new Set();
+    colsMeta.parentId.forEach((p,i)=>{ if(p===rowId) existingCols.add(colsMeta.colId[i]); });
+    required[tableName].forEach(col=>{
+      if(!existingCols.has(col)) problems.push(`Colonne « ${col} » manquante dans la table « ${tableName} ».`);
+    });
+  }
+  if(problems.length){
+    setStatus("Structure incomplète — " + problems.join(" "), "warn");
+  }
+}
+
+async function ensureLayoutColumns(){
+  const [tablesMeta, colsMeta] = await Promise.all([
+    grist.docApi.fetchTable("_grist_Tables"),
+    grist.docApi.fetchTable("_grist_Tables_column")
+  ]);
+  const idx = tablesMeta.tableId.indexOf("Entites");
+  if(idx === -1) return;
+  const entitesRowId = tablesMeta.id[idx];
+  const existingCols = new Set();
+  colsMeta.parentId.forEach((p,i)=>{ if(p===entitesRowId) existingCols.add(colsMeta.colId[i]); });
+
+  const toAdd = [];
+  if(!existingCols.has("PosX")) toAdd.push(["AddColumn","Entites","PosX",{type:"Numeric", label:"Position X (organigramme)"}]);
+  if(!existingCols.has("PosY")) toAdd.push(["AddColumn","Entites","PosY",{type:"Numeric", label:"Position Y (organigramme)"}]);
+  if(!existingCols.has("Liaison")) toAdd.push(["AddColumn","Entites","Liaison",{type:"Choice",
+    label:"Liaison avec le parent", widgetOptions: JSON.stringify({choices:["Vertical","Horizontal"]})}]);
+  if(!existingCols.has("Couleur")) toAdd.push(["AddColumn","Entites","Couleur",{type:"Text",
+    label:"Couleur (organigramme)"}]);
+  const creatingAfficher = !existingCols.has("AfficherOrganigramme");
+  if(creatingAfficher) toAdd.push(["AddColumn","Entites","AfficherOrganigramme",{type:"Bool",
+    label:"Afficher dans l'organigramme"}]);
+  if(toAdd.length) await grist.docApi.applyUserActions(toAdd);
+
+  if(creatingAfficher){
+    // une colonne Bool nouvellement créée vaut "faux" par défaut : on
+    // initialise donc explicitement toutes les lignes existantes à "vrai"
+    // pour ne rien masquer rétroactivement dans l'organigramme.
+    const data = await grist.docApi.fetchTable("Entites");
+    if(data.id.length){
+      await grist.docApi.applyUserActions([["BulkUpdateRecord","Entites", data.id,
+        {AfficherOrganigramme: data.id.map(()=>true)}]]);
+    }
+  }
+}
+
+// crée, si besoin, la table qui stocke les vues enregistrées par ce widget
+// (zoom, position, filtres…) — indépendante des tables métier de l'utilisateur.
+async function ensureViewsTable(){
+  const tablesMeta = await grist.docApi.fetchTable("_grist_Tables");
+  if(tablesMeta.tableId.includes("OrganigrammeVues")) return;
+  await grist.docApi.applyUserActions([["AddTable","OrganigrammeVues",[
+    {id:"Nom", type:"Text", label:"Nom de la vue"},
+    {id:"Zoom", type:"Numeric", label:"Zoom"},
+    {id:"PanX", type:"Numeric", label:"Position X"},
+    {id:"PanY", type:"Numeric", label:"Position Y"},
+    {id:"ViewMode", type:"Text", label:"Mode d'affichage"},
+    {id:"AfficherInactifs", type:"Bool", label:"Afficher les inactifs"},
+    {id:"EntitesRepliees", type:"Text", label:"Entités repliées"}
+  ]]]);
+}
+
+// Calcule une mise en page hiérarchique qui respecte, pour chaque entité, sa
+// colonne "Liaison" : "Vertical" (par défaut) place l'entité sous son parent,
+// dans le rateau classique ; "Horizontal" la place à côté du parent, empilée
+// verticalement avec les autres entités "Horizontal" de ce même parent
+// (utile pour les cabinets, missions, etc. qu'on ne veut pas voir dans la
+// ligne des rattachements hiérarchiques classiques).
+function computeLayout(nodes, roots){
+  function layoutNode(node, x, y){
+    node._y = y;
+    const vertChildren = node.children.filter(c=>c.Liaison !== "Horizontal");
+    const horizChildren = node.children.filter(c=>c.Liaison === "Horizontal");
+
+    let cursorX = x;
+    vertChildren.forEach(c=>{
+      layoutNode(c, cursorX, y + NODE_SPACING_Y);
+      cursorX += NODE_SPACING_X;
+    });
+    node._x = vertChildren.length
+      ? (vertChildren[0]._x + vertChildren[vertChildren.length-1]._x) / 2
+      : x;
+
+    let sideY = node._y;
+    horizChildren.forEach(c=>{
+      layoutNode(c, node._x + SIDE_OFFSET_X, sideY);
+      sideY += SIDE_SPACING_Y;
+    });
+  }
+  function maxXInSubtree(node){
+    let m = node._x;
+    node.children.forEach(c=>{ m = Math.max(m, maxXInSubtree(c)); });
+    return m;
+  }
+  let rootCursorX = 0;
+  roots.forEach(r=>{
+    layoutNode(r, rootCursorX, 0);
+    rootCursorX = maxXInSubtree(r) + NODE_SPACING_X;
+  });
+}
+
+// place automatiquement (sans écraser les positions déjà définies) les
+// entités qui n'ont pas encore de PosX/PosY — point de départ que
+// l'utilisateur peut ensuite librement modifier.
+async function autoPlaceMissingPositions(){
+  const missing = state.entites.filter(e=>e.PosX===null||e.PosX===undefined||e.PosY===null||e.PosY===undefined);
+  if(missing.length === 0) return;
+
+  const { nodes, roots } = buildTree();
+  computeLayout(nodes, roots);
+
+  const ids = [], xs = [], ys = [];
+  missing.forEach(e=>{
+    const computed = nodes.get(e.id);
+    ids.push(e.id);
+    xs.push(Math.max(0, computed ? computed._x : 0));
+    ys.push(Math.max(0, computed ? computed._y : 0));
+  });
+  await grist.docApi.applyUserActions([["BulkUpdateRecord","Entites", ids, {PosX:xs, PosY:ys}]]);
+}
+
+// réagence TOUTES les entités (écrase les positions manuelles), en respectant
+// la colonne Liaison — déclenché explicitement par le bouton "Réorganiser".
+async function reorganizeAll(){
+  const { nodes, roots } = buildTree();
+  computeLayout(nodes, roots);
+
+  const ids = [], xs = [], ys = [];
+  state.entites.forEach(e=>{
+    const computed = nodes.get(e.id);
+    ids.push(e.id);
+    xs.push(Math.max(0, computed ? computed._x : 0));
+    ys.push(Math.max(0, computed ? computed._y : 0));
+  });
+  try{
+    await grist.docApi.applyUserActions([["BulkUpdateRecord","Entites", ids, {PosX:xs, PosY:ys}]]);
+    await fetchAllData();
+    renderChart();
+    centerContent();
+    setStatus("Organigramme réorganisé selon la colonne « Liaison ».", "info");
+  }catch(err){
+    setStatus("Erreur lors de la réorganisation : "+err.message, "error");
+  }
+}
+
+/* =========================================================================
+   CHARGEMENT DES DONNÉES
+   ========================================================================= */
+async function fetchAllData(){
+  const [ent, usr] = await Promise.all([
+    grist.docApi.fetchTable("Entites"),
+    grist.docApi.fetchTable("Utilisateurs")
+  ]);
+  state.entites = tableToRows(ent);
+  state.utilisateurs = tableToRows(usr);
+  try{
+    state.vues = tableToRows(await grist.docApi.fetchTable("OrganigrammeVues"));
+  }catch(e){
+    state.vues = []; // table pas encore créée
+  }
+}
+
+function usersFor(entiteId){
+  return state.utilisateurs.filter(u=>u.Entite === entiteId);
+}
+
+/* =========================================================================
+   ARBRE LOGIQUE (pour compter les descendants, détecter les boucles, etc.)
+   La position visuelle, elle, ne dépend que de PosX/PosY.
+   ========================================================================= */
+function buildTree(){
+  const idSet = new Set(state.entites.map(e=>e.id));
+  const nodes = new Map();
+  state.entites.forEach(e=>nodes.set(e.id, {...e, children:[]}));
+  const roots = [];
+  nodes.forEach(e=>{
+    if(e.Parent && idSet.has(e.Parent) && e.Parent!==e.id) nodes.get(e.Parent).children.push(e);
+    else roots.push(e);
+  });
+
+  const reached = new Set();
+  const stack = [...roots];
+  while(stack.length){
+    const n = stack.pop();
+    if(reached.has(n.id)) continue;
+    reached.add(n.id);
+    n.children.forEach(c=>stack.push(c));
+  }
+  let loopDetected = false;
+  nodes.forEach(e=>{
+    if(!reached.has(e.id)){ loopDetected = true; roots.push(e); }
+  });
+  if(loopDetected){
+    setStatus("Boucle détectée dans la hiérarchie des entités (Parent) : certaines entités sont affichées comme racines supplémentaires.", "warn");
+  }
+  return { nodes, roots };
+}
+
+// profondeur de chaque entité depuis une racine (0 = racine), en suivant les
+// enfants déjà résolus par buildTree (donc sans risque de boucle infinie)
+function computeDepths(nodes, roots){
+  const depth = new Map();
+  const queue = roots.map(r=>({node:r, d:0}));
+  while(queue.length){
+    const {node, d} = queue.shift();
+    if(depth.has(node.id)) continue;
+    depth.set(node.id, d);
+    node.children.forEach(c=>queue.push({node:c, d:d+1}));
+  }
+  return depth;
+}
+
+function descendantIds(entityId, nodes){
+  const result = new Set();
+  const stack = [...((nodes.get(entityId)||{}).children||[])];
+  while(stack.length){
+    const n = stack.pop();
+    if(result.has(n.id)) continue;
+    result.add(n.id);
+    n.children.forEach(c=>stack.push(c));
+  }
+  return result;
+}
+
+function hiddenByCollapse(nodes, roots){
+  // renvoie l'ensemble des ids masqués parce qu'un de leurs ancêtres est replié
+  const hidden = new Set();
+  function walk(node, ancestorCollapsed){
+    if(ancestorCollapsed) hidden.add(node.id);
+    const nowCollapsed = ancestorCollapsed || collapsed.has(node.id);
+    node.children.forEach(c=>walk(c, nowCollapsed));
+  }
+  roots.forEach(r=>walk(r, false));
+  return hidden;
+}
+
+/* =========================================================================
+   RECHERCHE
+   ========================================================================= */
+function computeMatches(roots){
+  const term = searchTerm.trim().toLowerCase();
+  const matchIds = new Set();
+  if(!term) return matchIds;
+  function visit(node){
+    const nameMatch = (node.Nom||"").toLowerCase().includes(term);
+    const users = usersFor(node.id);
+    const userMatch = users.some(u=>userLabel(u).toLowerCase().includes(term) || (u.Email||"").toLowerCase().includes(term));
+    let childMatch = false;
+    node.children.forEach(c=>{ if(visit(c)) childMatch = true; });
+    if(nameMatch || userMatch || childMatch){
+      matchIds.add(node.id);
+      if(childMatch) collapsed.delete(node.id);
+      return true;
+    }
+    return false;
+  }
+  roots.forEach(visit);
+  return matchIds;
+}
+
+/* =========================================================================
+   ZOOM & PAN (transform: translate + scale sur #zoom-inner)
+   ========================================================================= */
+function applyTransform(){
+  const inner = document.getElementById("zoom-inner");
+  inner.style.transform = `translate(${panX}px, ${panY}px) scale(${zoomLevel})`;
+  document.getElementById("zoom-label").textContent = Math.round(zoomLevel*100)+"%";
+}
+function setZoom(z){
+  zoomLevel = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, +z.toFixed(2)));
+  applyTransform();
+}
+function centerContent(){
+  const inner = document.getElementById("zoom-inner");
+  const mainEl = document.getElementById("main-scroll");
+  inner.style.transform = "none";
+  naturalW = inner.offsetWidth;
+  naturalH = inner.offsetHeight;
+  panX = Math.max(0, (mainEl.clientWidth - naturalW) / 2);
+  panY = 10;
+  applyTransform();
+}
+
+/* =========================================================================
+   RENDU (canevas libre + connecteurs SVG)
+   ========================================================================= */
+// détermine la couleur "effective" de chaque entité : sa propre colonne
+// Couleur si définie, sinon celle du parent, du grand-parent, etc.
+function computeEffectiveColors(nodes){
+  function resolve(id, visited){
+    const node = nodes.get(id);
+    if(!node) return null;
+    if(node._effectiveColor !== undefined) return node._effectiveColor;
+    if(node.Couleur){ node._effectiveColor = node.Couleur; return node._effectiveColor; }
+    if(!node.Parent || !nodes.has(node.Parent) || visited.has(node.Parent)){
+      node._effectiveColor = null;
+      return null;
+    }
+    visited.add(id);
+    node._effectiveColor = resolve(node.Parent, visited);
+    return node._effectiveColor;
+  }
+  nodes.forEach((node,id)=>resolve(id, new Set()));
+}
+
+// convertit n'importe quel format de couleur CSS (hex, rgb, nom...) en une
+// couleur de texte lisible (blanc ou sombre) par mesure de luminance, via le
+// navigateur lui-même (robuste à tous les formats CSS valides).
+let colorProbeEl = null;
+function contrastTextColor(bg){
+  if(!bg) return null;
+  if(!colorProbeEl){
+    colorProbeEl = document.createElement("span");
+    colorProbeEl.style.display = "none";
+    document.body.appendChild(colorProbeEl);
+  }
+  colorProbeEl.style.color = "";
+  colorProbeEl.style.color = bg;
+  const computed = getComputedStyle(colorProbeEl).color;
+  const m = computed.match(/\d+/g);
+  if(!m || m.length < 3) return null;
+  const [r,g,b] = m.map(Number);
+  const luminance = (0.299*r + 0.587*g + 0.114*b) / 255;
+  return luminance > 0.6 ? "#1f2933" : "#ffffff";
+}
+
+function nodeHtml(e, matchIds, hasSearch){
+  const allUsers = usersFor(e.id);
+  const visibleUsers = showInactive ? allUsers : allUsers.filter(u=>u.Actif);
+  const hasChildren = e.children.length > 0;
+  const isCollapsed = collapsed.has(e.id);
+  const dimmed = hasSearch && !matchIds.has(e.id);
+  const term = searchTerm.trim().toLowerCase();
+  const isMatch = hasSearch && matchIds.has(e.id) &&
+    ((e.Nom||"").toLowerCase().includes(term) || allUsers.some(u=>userLabel(u).toLowerCase().includes(term)));
+
+  let bodyHtml = "";
+  if(viewMode !== "agrege"){
+    const chefs = visibleUsers.filter(u=>roleMatchesAny(u.Role, CHEF_KEYWORDS));
+    const adjoints = visibleUsers.filter(u=>!chefs.includes(u) && roleMatchesAny(u.Role, ADJOINT_KEYWORDS));
+    const others = visibleUsers.filter(u=>!chefs.includes(u) && !adjoints.includes(u));
+
+    const roleLine = (label, u, opts) => `
+      <div class="org-user org-user-role${opts.indent?" org-user-indent":""}${u.Actif?"":" inactive"}" title="${escapeHtml(label)} — ${escapeHtml(u.Email||"")}">
+        ${opts.avatar?`<span class="avatar">${escapeHtml(initials(u))}</span>`:""}
+        <span><b>${escapeHtml(userLabel(u))}</b></span>
+      </div>`;
+    const chefsHtml = chefs.map(u=>roleLine("Chef", u, {indent:false, avatar:false})).join("");
+    const adjointsHtml = adjoints.map(u=>roleLine("Adjoint", u, {indent:true, avatar:false})).join("");
+
+    const othersHtml = (viewMode === "detaillee" && others.length) ? others.map(u=>`
+      <div class="org-user org-user-indent${u.Actif?"":" inactive"}" title="${escapeHtml(u.Email||"")}">
+        <span>${escapeHtml(userLabel(u))}${u.Role?" · "+escapeHtml(u.Role):""}</span>
+      </div>`).join("") : "";
+    const othersCountHtml = (viewMode === "management" && others.length)
+      ? `<div class="org-user-more org-user-indent">+${others.length} autre(s) membre(s)</div>` : "";
+
+    bodyHtml = `
+      <div class="org-node-users">
+        ${chefsHtml}
+        ${adjointsHtml}
+        ${othersHtml}${othersCountHtml}
+      </div>`;
+  }
+
+  const color = e._effectiveColor;
+  const textColor = color ? contrastTextColor(color) : null;
+  const titleRowStyle = color ? ` style="background:${escapeHtml(color)};${textColor?"color:"+textColor+";":""}"` : "";
+  const countHtml = viewMode !== "agrege" ? `<span class="org-node-count">${visibleUsers.length} pers.</span>` : "";
+
+  return `<div class="org-node${isMatch?" match":""}${dimmed?" dimmed":""}${viewMode==="agrege"?" compact":""}${selectedIds.has(e.id)?" selected":""}"
+       data-id="${e.id}" style="left:${e.PosX||0}px; top:${e.PosY||0}px;">
+    ${hasChildren?`<button class="org-toggle" data-id="${e.id}" title="${isCollapsed?"Déplier":"Replier"}">${isCollapsed?"+":"–"}</button>`:""}
+    <div class="org-node-title-row"${titleRowStyle}>
+      <span class="org-node-title">${escapeHtml(e.Nom||"(sans nom)")}</span>
+      ${countHtml}
+    </div>
+    ${bodyHtml}
+  </div>`;
+}
+
+function renderChart(){
+  const {nodes, roots} = buildTree();
+  computeEffectiveColors(nodes);
+  const matchIds = computeMatches(roots);
+  const hasSearch = searchTerm.trim().length>0;
+  const hidden = hiddenByCollapse(nodes, roots);
+
+  const canvas = document.getElementById("org-canvas");
+  const visibleEntites = state.entites.filter(e=>!hidden.has(e.id) && e.AfficherOrganigramme !== false);
+
+  if(state.entites.length===0){
+    canvas.innerHTML = '<svg id="org-links"></svg><div class="empty-hint">Aucune entité définie dans la table « Entites ».</div>';
+  } else {
+    canvas.innerHTML = '<svg id="org-links"></svg>' +
+      visibleEntites.map(e=>nodeHtml(nodes.get(e.id), matchIds, hasSearch)).join("");
+  }
+
+  // largeur uniforme pour toutes les entités d'un même niveau hiérarchique
+  // (profondeur depuis une racine), avant de mesurer les rects pour les liens
+  const depths = computeDepths(nodes, roots);
+  const maxWidthByDepth = new Map();
+  canvas.querySelectorAll(".org-node").forEach(el=>{
+    const d = depths.get(Number(el.dataset.id)) ?? 0;
+    maxWidthByDepth.set(d, Math.max(maxWidthByDepth.get(d)||0, el.offsetWidth));
+  });
+  canvas.querySelectorAll(".org-node").forEach(el=>{
+    const d = depths.get(Number(el.dataset.id)) ?? 0;
+    el.style.width = maxWidthByDepth.get(d)+"px";
+    el.style.maxWidth = "none";
+  });
+
+  // taille du canevas + liens, basés sur les tailles réellement rendues
+  let maxRight = 0, maxBottom = 0;
+  const rects = new Map();
+  canvas.querySelectorAll(".org-node").forEach(el=>{
+    const id = Number(el.dataset.id);
+    const left = parseFloat(el.style.left)||0;
+    const top = parseFloat(el.style.top)||0;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    rects.set(id, {x:left, y:top, w, h, cx:left+w/2, cy:top+h/2});
+    maxRight = Math.max(maxRight, left+w);
+    maxBottom = Math.max(maxBottom, top+h);
+  });
+  canvas.style.width = (maxRight+40)+"px";
+  canvas.style.height = (maxBottom+40)+"px";
+
+  const svg = document.getElementById("org-links");
+  svg.setAttribute("width", maxRight+40);
+  svg.setAttribute("height", maxBottom+40);
+  let linksHtml = "";
+  visibleEntites.forEach(e=>{
+    if(!e.Parent || !rects.has(e.Parent) || !rects.has(e.id)) return;
+    const a = rects.get(e.Parent), b = rects.get(e.id);
+    linksHtml += `<path d="${orthogonalPath(a, b, e.Liaison)}"/>`;
+  });
+  svg.innerHTML = linksHtml;
+
+  // stats
+  const activeCount = state.utilisateurs.filter(u=>u.Actif).length;
+  document.getElementById("stats").innerHTML =
+    `<span><b>${state.entites.length}</b> entité(s)</span>` +
+    `<span><b>${state.utilisateurs.length}</b> utilisateur(s)</span>` +
+    `<span><b>${activeCount}</b> actif(s)</span>`;
+
+  // utilisateurs sans entité assignée
+  const unassigned = state.utilisateurs.filter(u=>!u.Entite || !state.entites.some(e=>e.id===u.Entite));
+  const shownUnassigned = showInactive ? unassigned : unassigned.filter(u=>u.Actif);
+  document.getElementById("unassigned-wrap").innerHTML = shownUnassigned.length ? `
+    <div class="unassigned-box">
+      <h3>Sans entité assignée (${shownUnassigned.length})</h3>
+      ${shownUnassigned.map(u=>`
+        <div class="org-user${u.Actif?"":" inactive"}" title="${escapeHtml(u.Email||"")}">
+          <span class="avatar">${escapeHtml(initials(u))}</span>
+          <span>${escapeHtml(userLabel(u))}${u.Role?" · "+escapeHtml(u.Role):""}</span>
+        </div>`).join("")}
+    </div>` : "";
+
+  canvas.querySelectorAll(".org-toggle").forEach(btn=>{
+    btn.addEventListener("mousedown", e=>e.stopPropagation());
+    btn.addEventListener("click", e=>{
+      e.stopPropagation();
+      const id = Number(btn.dataset.id);
+      if(collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
+      renderChart();
+    });
+  });
+
+  wireNodeDrag(canvas, nodes);
+  applyTransform();
+}
+
+// calcule les points d'ancrage d'un lien selon la colonne "Liaison" de
+// l'enfant : "Vertical" ancre toujours au milieu bas du parent / milieu haut
+// de l'enfant ; "Horizontal" ancre au milieu du côté le plus proche entre
+// les deux cases (gauche ou droite selon leur position relative).
+function anchorPoints(a, b, liaison){
+  if(liaison === "Horizontal"){
+    const aOnLeft = a.cx <= b.cx;
+    return {
+      p1: { x: aOnLeft ? a.x+a.w : a.x, y: a.cy },
+      p2: { x: aOnLeft ? b.x : b.x+b.w, y: b.cy },
+      horizontal: true
+    };
+  }
+  // Vertical (valeur par défaut)
+  return {
+    p1: { x: a.cx, y: a.y+a.h },
+    p2: { x: b.cx, y: b.y },
+    horizontal: false
+  };
+}
+function orthogonalPath(a, b, liaison){
+  const { p1, p2, horizontal } = anchorPoints(a, b, liaison);
+  if(horizontal){
+    const midX = (p1.x + p2.x) / 2;
+    return `M${p1.x},${p1.y} L${midX},${p1.y} L${midX},${p2.y} L${p2.x},${p2.y}`;
+  }
+  const midY = (p1.y + p2.y) / 2;
+  return `M${p1.x},${p1.y} L${p1.x},${midY} L${p2.x},${midY} L${p2.x},${p2.y}`;
+}
+
+/* =========================================================================
+   DÉPLIER / REPLIER TOUT
+   ========================================================================= */
+function entitiesWithChildren(){
+  const idSet = new Set(state.entites.map(e=>e.id));
+  const s = new Set();
+  state.entites.forEach(e=>{ if(e.Parent && idSet.has(e.Parent) && e.Parent!==e.id) s.add(e.Parent); });
+  return s;
+}
+function expandAll(){ collapsed.clear(); renderChart(); }
+function collapseAll(){ entitiesWithChildren().forEach(id=>collapsed.add(id)); renderChart(); }
+
+/* =========================================================================
+   DÉPLACEMENT LIBRE DES ENTITÉS (glisser-déposer sur le canevas)
+   ========================================================================= */
+function applySelectionClasses(){
+  document.querySelectorAll(".org-node").forEach(el=>{
+    el.classList.toggle("selected", selectedIds.has(Number(el.dataset.id)));
+  });
+}
+
+function wireNodeDrag(canvas, nodes){
+  canvas.querySelectorAll(".org-node").forEach(nodeEl=>{
+    nodeEl.addEventListener("mousedown", e=>{
+      if(e.button !== 0) return;
+      if(e.target.closest(".org-toggle")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const id = Number(nodeEl.dataset.id);
+
+      if(e.ctrlKey || e.metaKey || e.shiftKey){
+        // (dé)sélection simple, sans déclencher de déplacement
+        if(selectedIds.has(id)) selectedIds.delete(id); else selectedIds.add(id);
+        applySelectionClasses();
+        return;
+      }
+
+      if(!selectedIds.has(id)){
+        selectedIds.clear();
+        selectedIds.add(id);
+        applySelectionClasses();
+      }
+
+      // toutes les entités actuellement sélectionnées se déplacent ensemble
+      const items = [...selectedIds].map(nid=>{
+        const el = canvas.querySelector(`.org-node[data-id="${nid}"]`);
+        return el ? { id:nid, nodeEl:el, origLeft:parseFloat(el.style.left)||0, origTop:parseFloat(el.style.top)||0 } : null;
+      }).filter(Boolean);
+
+      nodeDragState = {
+        items, primaryId: id,
+        startX: e.clientX, startY: e.clientY,
+        moved: false,
+        targetEl: null
+      };
+      items.forEach(it=>{ it.nodeEl.classList.add("dragging"); it.nodeEl.style.pointerEvents = "none"; });
+    });
+  });
+}
+
+document.addEventListener("mousemove", e=>{
+  if(!nodeDragState) return;
+  const s = nodeDragState;
+  const dx = (e.clientX - s.startX) / zoomLevel;
+  const dy = (e.clientY - s.startY) / zoomLevel;
+  if(Math.abs(dx) > 2 || Math.abs(dy) > 2) s.moved = true;
+  s.items.forEach(it=>{
+    const newLeft = Math.max(0, it.origLeft + dx);
+    const newTop = Math.max(0, it.origTop + dy);
+    it.nodeEl.style.left = newLeft+"px";
+    it.nodeEl.style.top = newTop+"px";
+    it.finalLeft = newLeft;
+    it.finalTop = newTop;
+  });
+
+  // le dépôt sur une autre case pour la rattacher n'est proposé que pour un
+  // déplacement d'une seule entité à la fois (ambigu pour un groupe)
+  if(s.items.length === 1){
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const candidate = under ? under.closest(".org-node") : null;
+    if(s.targetEl && s.targetEl !== candidate) s.targetEl.classList.remove("reparent-target");
+    if(candidate && Number(candidate.dataset.id) !== s.primaryId){
+      candidate.classList.add("reparent-target");
+      s.targetEl = candidate;
+    } else {
+      s.targetEl = null;
+    }
+  }
+});
+
+document.addEventListener("mouseup", async ()=>{
+  if(!nodeDragState) return;
+  const s = nodeDragState;
+  nodeDragState = null;
+  s.items.forEach(it=>{ it.nodeEl.classList.remove("dragging"); it.nodeEl.style.pointerEvents = ""; });
+  if(s.targetEl) s.targetEl.classList.remove("reparent-target");
+
+  if(!s.moved){
+    // simple clic (sans modificateur) sur une entité déjà multi-sélectionnée :
+    // on réduit la sélection à cette seule entité
+    if(s.items.length > 1){
+      selectedIds.clear();
+      selectedIds.add(s.primaryId);
+      renderChart();
+    }
+    return;
+  }
+
+  if(s.items.length > 1){
+    // déplacement de groupe : positions uniquement, pas de ré-affiliation
+    const ids = s.items.map(it=>it.id);
+    const xs = s.items.map(it=>it.finalLeft);
+    const ys = s.items.map(it=>it.finalTop);
+    try{
+      await grist.docApi.applyUserActions([["BulkUpdateRecord","Entites", ids, {PosX:xs, PosY:ys}]]);
+      await fetchAllData();
+      renderChart();
+      setStatus(`${ids.length} entités déplacées.`, "info");
+    }catch(err){
+      setStatus("Erreur lors du déplacement : "+err.message, "error");
+      renderChart();
+    }
+    return;
+  }
+
+  const single = s.items[0];
+  const draggedEntity = state.entites.find(e=>e.id===single.id);
+  if(!draggedEntity) { renderChart(); return; }
+
+  const payload = { PosX: single.finalLeft, PosY: single.finalTop };
+  let statusMsg = "Position mise à jour.";
+
+  if(s.targetEl){
+    const targetId = Number(s.targetEl.dataset.id);
+    const {nodes} = buildTree();
+    const descendants = descendantIds(single.id, nodes);
+    if(targetId === single.id || descendants.has(targetId)){
+      setStatus("Déplacement impossible : une entité ne peut pas devenir la descendante de sa propre sous-entité.", "error");
+      renderChart();
+      return;
+    }
+    if((draggedEntity.Parent||0) !== targetId){
+      payload.Parent = targetId;
+      statusMsg = "Entité déplacée et repositionnée.";
+    }
+  }
+
+  try{
+    await grist.docApi.applyUserActions([["UpdateRecord","Entites", single.id, payload]]);
+    await fetchAllData();
+    renderChart();
+    setStatus(statusMsg, "info");
+  }catch(err){
+    setStatus("Erreur lors du déplacement : "+err.message, "error");
+    renderChart();
+  }
+});
+
+/* =========================================================================
+   VUES ENREGISTRÉES
+   ========================================================================= */
+function populateViewsSelect(selectedId){
+  const sel = document.getElementById("views-select");
+  sel.innerHTML = '<option value="">— Vues enregistrées —</option>' +
+    state.vues.map(v=>`<option value="${v.id}">${escapeHtml(v.Nom||"(sans nom)")}</option>`).join("");
+  sel.value = selectedId ? String(selectedId) : "";
+}
+
+function applyView(vue){
+  zoomLevel = vue.Zoom || 1;
+  panX = vue.PanX || 0;
+  panY = vue.PanY || 0;
+  viewMode = vue.ViewMode || "management";
+  showInactive = !!vue.AfficherInactifs;
+  collapsed.clear();
+  (vue.EntitesRepliees||"").split(",").filter(Boolean).forEach(id=>collapsed.add(Number(id)));
+
+  document.getElementById("view-mode-select").value = viewMode;
+  document.getElementById("chk-inactive").checked = showInactive;
+  renderChart();
+  applyTransform();
+}
+
+async function saveCurrentView(){
+  const sel = document.getElementById("views-select");
+  const existing = sel.value ? state.vues.find(v=>v.id===Number(sel.value)) : null;
+  const name = prompt("Nom de la vue à enregistrer :", existing ? existing.Nom : "");
+  if(!name) return;
+
+  const payload = {
+    Nom: name,
+    Zoom: zoomLevel,
+    PanX: panX,
+    PanY: panY,
+    ViewMode: viewMode,
+    AfficherInactifs: showInactive,
+    EntitesRepliees: [...collapsed].join(",")
+  };
+
+  // si une vue du même nom existe déjà, on la met à jour plutôt que d'en
+  // créer une seconde
+  const sameName = state.vues.find(v=>(v.Nom||"").toLowerCase() === name.toLowerCase());
+  try{
+    let newId;
+    if(sameName){
+      await grist.docApi.applyUserActions([["UpdateRecord","OrganigrammeVues", sameName.id, payload]]);
+      newId = sameName.id;
+    } else {
+      const result = await grist.docApi.applyUserActions([["AddRecord","OrganigrammeVues", null, payload]]);
+      newId = result.retValues[0];
+    }
+    state.vues = tableToRows(await grist.docApi.fetchTable("OrganigrammeVues"));
+    populateViewsSelect(newId);
+    setStatus(`Vue « ${name} » enregistrée.`, "info");
+  }catch(err){
+    setStatus("Erreur lors de l'enregistrement de la vue : "+err.message, "error");
+  }
+}
+
+async function deleteSelectedView(){
+  const sel = document.getElementById("views-select");
+  if(!sel.value) return;
+  const vue = state.vues.find(v=>v.id===Number(sel.value));
+  if(!vue) return;
+  if(!confirm(`Supprimer la vue « ${vue.Nom} » ?`)) return;
+  try{
+    await grist.docApi.applyUserActions([["RemoveRecord","OrganigrammeVues", vue.id]]);
+    state.vues = tableToRows(await grist.docApi.fetchTable("OrganigrammeVues"));
+    populateViewsSelect(null);
+    setStatus("Vue supprimée.", "info");
+  }catch(err){
+    setStatus("Erreur lors de la suppression de la vue : "+err.message, "error");
+  }
+}
+
+/* =========================================================================
+   EXPORT SVG
+   ========================================================================= */
+const EXPORT_NODE_CSS = `
+  :root{ --surface:#ffffff; --border:#dfe4ea; --line:#c3c9d3; --text:#1f2933; --text-muted:#697586;
+    --primary:#2f5bea; --radius:8px; }
+  *{box-sizing:border-box;}
+  body,div,span,b{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+  .org-node{position:static !important;background:var(--surface);border:1px solid var(--border);
+    border-radius:var(--radius);padding:9px 12px;box-sizing:border-box;}
+  .org-node.compact{padding:8px 14px;}
+  .org-node.compact .org-node-title-row{margin:-8px -14px;padding:8px 14px;border-radius:7px;}
+  .org-node-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px;
+    margin:-9px -12px 6px -12px;padding:7px 12px;border-radius:7px 7px 0 0;}
+  .org-node-title{font-weight:700;font-size:12.8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .org-node-count{font-size:10px;font-weight:600;opacity:.85;flex-shrink:0;white-space:nowrap;}
+  .org-node-users{display:flex;flex-direction:column;gap:3px;}
+  .org-user{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text);}
+  .org-user.org-user-role{font-size:11.3px;background:#eef1f5;border-radius:4px;
+    padding:2px 6px;margin:0 -6px;}
+  .org-user.org-user-role b{font-weight:700;color:var(--text);}
+  .org-user-indent{margin-left:16px;}
+  .org-user.org-user-role.org-user-indent{margin-left:16px;margin-right:-6px;}
+  .org-user.inactive{color:var(--text-muted);text-decoration:line-through;}
+  .org-user-more{font-size:10.5px;color:var(--text-muted);font-style:italic;}
+  .avatar{width:17px;height:17px;border-radius:50%;background:var(--primary);color:#fff;
+    font-size:8.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+`;
+
+function exportSvg(){
+  const canvas = document.getElementById("org-canvas");
+  const nodeEls = [...canvas.querySelectorAll(".org-node")];
+  if(nodeEls.length === 0){ alert("Rien à exporter : aucune entité visible."); return; }
+
+  const svgNS = "http://www.w3.org/2000/svg";
+  const xhtmlNS = "http://www.w3.org/1999/xhtml";
+
+  let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
+  const items = nodeEls.map(el=>{
+    const left = parseFloat(el.style.left)||0;
+    const top = parseFloat(el.style.top)||0;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    minX = Math.min(minX,left); minY = Math.min(minY, top);
+    maxX = Math.max(maxX, left+w); maxY = Math.max(maxY, top+h);
+    return {el, left, top, w, h};
+  });
+
+  const PAD = 30;
+  const width = Math.ceil((maxX-minX) + PAD*2);
+  const height = Math.ceil((maxY-minY) + PAD*2);
+  const offsetX = PAD - minX, offsetY = PAD - minY;
+
+  const svgEl = document.createElementNS(svgNS,"svg");
+  svgEl.setAttribute("xmlns", svgNS);
+  svgEl.setAttribute("width", width);
+  svgEl.setAttribute("height", height);
+  svgEl.setAttribute("viewBox", `0 0 ${width} ${height}`);
+
+  const style = document.createElementNS(svgNS,"style");
+  style.textContent = EXPORT_NODE_CSS;
+  svgEl.appendChild(style);
+
+  const bg = document.createElementNS(svgNS,"rect");
+  bg.setAttribute("x","0"); bg.setAttribute("y","0");
+  bg.setAttribute("width",String(width)); bg.setAttribute("height",String(height));
+  bg.setAttribute("fill","#f4f6f8");
+  svgEl.appendChild(bg);
+
+  const g = document.createElementNS(svgNS,"g");
+  g.setAttribute("transform", `translate(${offsetX},${offsetY})`);
+  svgEl.appendChild(g);
+
+  // liens : on réutilise le tracé déjà calculé pour l'affichage à l'écran
+  const linksGroup = document.createElementNS(svgNS,"g");
+  linksGroup.setAttribute("fill","none");
+  linksGroup.setAttribute("stroke","#c3c9d3");
+  linksGroup.setAttribute("stroke-width","2");
+  document.querySelectorAll("#org-links path").forEach(p=>{
+    linksGroup.appendChild(p.cloneNode(true));
+  });
+  g.appendChild(linksGroup);
+
+  // cases : on clone le HTML réellement affiché, sans le bouton "Replier"
+  items.forEach(it=>{
+    const fo = document.createElementNS(svgNS,"foreignObject");
+    fo.setAttribute("x", String(it.left));
+    fo.setAttribute("y", String(it.top));
+    fo.setAttribute("width", String(it.w));
+    fo.setAttribute("height", String(it.h));
+
+    const clone = it.el.cloneNode(true);
+    clone.classList.remove("dragging","reparent-target","selected","dimmed");
+    clone.querySelectorAll(".org-toggle").forEach(btn=>btn.remove());
+    clone.removeAttribute("style");
+
+    const body = document.createElementNS(xhtmlNS,"div");
+    body.appendChild(clone);
+    fo.appendChild(body);
+    g.appendChild(fo);
+  });
+
+  const serializer = new XMLSerializer();
+  const svgText = '<?xml version="1.0" encoding="UTF-8"?>\n' + serializer.serializeToString(svgEl);
+
+  const blob = new Blob([svgText], {type:"image/svg+xml;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "organigramme.svg";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+/* =========================================================================
+   ÉVÉNEMENTS
+   ========================================================================= */
+function wireUi(){
+  document.getElementById("view-mode-select").value = viewMode;
+  document.getElementById("btn-refresh").addEventListener("click", async ()=>{
+    setStatus("Actualisation…", "info");
+    await fetchAllData();
+    populateViewsSelect(null);
+    renderChart();
+    centerContent();
+    setStatus("Données actualisées.", "info");
+  });
+  document.getElementById("chk-inactive").addEventListener("change", e=>{
+    showInactive = e.target.checked;
+    renderChart();
+  });
+  document.getElementById("search").addEventListener("input", e=>{
+    searchTerm = e.target.value;
+    renderChart();
+  });
+  document.getElementById("view-mode-select").addEventListener("change", e=>{
+    viewMode = e.target.value;
+    renderChart();
+  });
+  document.getElementById("btn-expand-all").addEventListener("click", expandAll);
+  document.getElementById("btn-collapse-all").addEventListener("click", collapseAll);
+  document.getElementById("btn-reorganize").addEventListener("click", ()=>{
+    if(confirm("Recalculer automatiquement la position de toutes les entités selon Parent et Liaison ? Les positions déplacées manuellement seront réécrasées.")){
+      reorganizeAll();
+    }
+  });
+  document.getElementById("btn-zoom-in").addEventListener("click", ()=>setZoom(zoomLevel+ZOOM_STEP));
+  document.getElementById("btn-zoom-out").addEventListener("click", ()=>setZoom(zoomLevel-ZOOM_STEP));
+  document.getElementById("btn-zoom-reset").addEventListener("click", ()=>setZoom(1));
+
+  document.getElementById("views-select").addEventListener("change", e=>{
+    if(!e.target.value) return;
+    const vue = state.vues.find(v=>v.id===Number(e.target.value));
+    if(vue) applyView(vue);
+  });
+  document.getElementById("btn-save-view").addEventListener("click", saveCurrentView);
+  document.getElementById("btn-delete-view").addEventListener("click", deleteSelectedView);
+  document.getElementById("btn-export-svg").addEventListener("click", exportSvg);
+
+  // pan (cliquer-glisser dans le vide) : déplace la vue via translate() ;
+  // Maj+glisser dans le vide dessine un rectangle de sélection multiple ;
+  // un simple clic (sans déplacement) dans le vide désélectionne tout.
+  const mainScroll = document.getElementById("main-scroll");
+  const selectRect = document.getElementById("select-rect");
+  mainScroll.addEventListener("mousedown", e=>{
+    if(e.button !== 0) return;
+    if(e.target.closest(".org-toggle, input, button, .org-node")) return;
+    e.preventDefault();
+
+    if(e.shiftKey){
+      const rect = mainScroll.getBoundingClientRect();
+      marqueeState = { startX: e.clientX, startY: e.clientY };
+      selectRect.style.left = (e.clientX - rect.left)+"px";
+      selectRect.style.top = (e.clientY - rect.top)+"px";
+      selectRect.style.width = "0px";
+      selectRect.style.height = "0px";
+      selectRect.classList.remove("hidden");
+      return;
+    }
+
+    panDragState = { startX: e.clientX, startY: e.clientY, origX: panX, origY: panY, moved:false };
+    mainScroll.classList.add("grabbing");
+  });
+  document.addEventListener("mousemove", e=>{
+    if(marqueeState){
+      const rect = mainScroll.getBoundingClientRect();
+      const x1 = Math.min(e.clientX, marqueeState.startX) - rect.left;
+      const y1 = Math.min(e.clientY, marqueeState.startY) - rect.top;
+      selectRect.style.left = x1+"px";
+      selectRect.style.top = y1+"px";
+      selectRect.style.width = Math.abs(e.clientX - marqueeState.startX)+"px";
+      selectRect.style.height = Math.abs(e.clientY - marqueeState.startY)+"px";
+      return;
+    }
+    if(!panDragState) return;
+    const dx = e.clientX - panDragState.startX, dy = e.clientY - panDragState.startY;
+    if(Math.abs(dx) > 3 || Math.abs(dy) > 3) panDragState.moved = true;
+    panX = panDragState.origX + dx;
+    panY = panDragState.origY + dy;
+    applyTransform();
+  });
+  document.addEventListener("mouseup", ()=>{
+    if(marqueeState){
+      const boxRect = selectRect.getBoundingClientRect();
+      selectRect.classList.add("hidden");
+      selectedIds.clear();
+      document.querySelectorAll(".org-node").forEach(el=>{
+        const r = el.getBoundingClientRect();
+        const intersects = !(r.right<boxRect.left || r.left>boxRect.right || r.bottom<boxRect.top || r.top>boxRect.bottom);
+        if(intersects) selectedIds.add(Number(el.dataset.id));
+      });
+      applySelectionClasses();
+      marqueeState = null;
+      return;
+    }
+    if(panDragState){
+      if(!panDragState.moved){ selectedIds.clear(); applySelectionClasses(); }
+      panDragState = null;
+      mainScroll.classList.remove("grabbing");
+    }
+  });
+}
+
+/* =========================================================================
+   INITIALISATION
+   ========================================================================= */
+async function init(){
+  wireUi();
+  try{
+    grist.ready({ requiredAccess: "full" });
+    await checkSchema();
+    await ensureLayoutColumns();
+    await ensureViewsTable();
+    await fetchAllData();
+    await autoPlaceMissingPositions();
+    await fetchAllData();
+    populateViewsSelect(null);
+    renderChart();
+    centerContent();
+  }catch(e){
+    setStatus("Erreur d'initialisation : "+e.message, "error");
+    console.error(e);
+  }
+}
+
+document.addEventListener("DOMContentLoaded", init);
+})();
+</script>
+</body>
+</html>
