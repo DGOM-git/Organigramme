@@ -1,2 +1,2 @@
-# organigramme
+# Organigramme
 Organigramme de la DGOM
